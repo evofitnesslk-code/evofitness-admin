@@ -1,4 +1,4 @@
--- NOT YET APPLIED (needs approval: it drops a constraint).
+-- Allow an expense bought entirely on credit.
 -- expenses_total_positive currently requires cash + bank + other > 0, which makes a
 -- fully on-credit expense impossible. Include the credit part.
 alter table public.expenses drop constraint expenses_total_positive;

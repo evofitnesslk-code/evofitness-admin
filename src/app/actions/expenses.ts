@@ -20,7 +20,7 @@ async function getAuthed() {
 function friendly(message: string): string {
   if (message.includes('not authorized')) return 'You do not have permission to do that.';
   if (message.includes('expenses_total_positive')) {
-    return 'An expense bought entirely on credit is not enabled yet. Enter at least a small Cash, Bank or Other amount, or ask your developer to apply the pending database update.';
+    return 'Enter an amount in at least one of Cash, Bank, Other or On credit.';
   }
   return message;
 }
