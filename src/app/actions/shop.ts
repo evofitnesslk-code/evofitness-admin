@@ -296,6 +296,7 @@ export async function createPurchase(input: {
   supplier_id: string;
   invoice_grn_no: string;
   purchase_date: string;
+  payment_method?: 'cash' | 'bank' | 'credit';
   notes?: string;
   lines: PurchaseLineInput[];
 }) {
@@ -307,6 +308,9 @@ export async function createPurchase(input: {
   if (!input.invoice_grn_no.trim())
     return { error: 'Invoice / GRN number is required.' };
   if (!input.purchase_date) return { error: 'Purchase date is required.' };
+  const paymentMethod = input.payment_method ?? 'cash';
+  if (!['cash', 'bank', 'credit'].includes(paymentMethod))
+    return { error: 'Choose how the purchase was paid.' };
   if (!input.lines.length)
     return { error: 'Add at least one inventory line.' };
   for (const l of input.lines) {
@@ -324,6 +328,7 @@ export async function createPurchase(input: {
     p_purchase_date: input.purchase_date,
     p_notes: input.notes?.trim() || null,
     p_items: input.lines,
+    p_payment_method: paymentMethod,
   });
   if (error) {
     if (error.code === '23505')
