@@ -166,7 +166,16 @@ export function MembershipsListClient({
                           </span>
                         ) : (
                           <span className="text-[11px] text-[#10B981] font-semibold">
-                            Paid in Full
+                            {m.vendor_id ? `Paid via ${m.vendor?.name ?? 'vendor app'}` : 'Paid in Full'}
+                          </span>
+                        )}
+                        {m.vendor_id && (
+                          <span className="block text-[10px] text-[#71717A] mt-0.5">
+                            {m.vendor_payout
+                              ? `Paid out in ${m.vendor_payout.payout_no}`
+                              : m.status === 'cancelled'
+                              ? 'Cancelled'
+                              : `Net ${formatLKR(Number(m.vendor_net_amount ?? 0))} awaiting payout`}
                           </span>
                         )}
                       </td>

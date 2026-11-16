@@ -1,6 +1,7 @@
 import { getMembers } from '@/app/actions/members';
 import { getPlans } from '@/app/actions/plans';
 import { getTrainers } from '@/app/actions/trainers';
+import { getVendors } from '@/app/actions/vendors';
 import { getNextInvoiceNumber } from '@/app/actions/memberships';
 import { getCurrentUserProfile } from '@/app/actions/auth';
 import { NewMembershipWizard } from '@/components/memberships/new-membership-wizard';
@@ -9,13 +10,14 @@ import { ArrowLeft } from 'lucide-react';
 import { Suspense } from 'react';
 
 export default async function NewMembershipPage() {
-  const [members, plans, trainers, nextInvoiceNumber, { profile }] =
+  const [members, plans, trainers, nextInvoiceNumber, { profile }, vendors] =
     await Promise.all([
       getMembers(),
       getPlans(true),
       getTrainers(true),
       getNextInvoiceNumber(),
       getCurrentUserProfile(),
+      getVendors(true),
     ]);
 
   return (
@@ -51,6 +53,7 @@ export default async function NewMembershipPage() {
           trainers={trainers}
           nextInvoiceNumber={nextInvoiceNumber}
           currentUserProfile={profile}
+          vendors={vendors}
         />
       </Suspense>
     </div>

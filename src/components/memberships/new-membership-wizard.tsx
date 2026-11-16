@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { Member, MembershipPlan, Trainer, Profile, DiscountType, PaymentMethod } from '@/types/database';
 import { createMembership } from '@/app/actions/memberships';
+import type { Vendor } from '@/types/vendors';
 import { formatLKR, formatDate } from '@/lib/utils';
 import { addDays, addMonths, format } from 'date-fns';
 import { SelectMemberModal } from './select-member-modal';
@@ -34,6 +35,8 @@ interface NewMembershipWizardProps {
   trainers: Trainer[];
   nextInvoiceNumber: string;
   currentUserProfile: Profile | null;
+  /** Active vendor apps the order can be sold through. */
+  vendors?: Vendor[];
 }
 
 export function NewMembershipWizard({
@@ -42,6 +45,7 @@ export function NewMembershipWizard({
   trainers,
   nextInvoiceNumber,
   currentUserProfile,
+  vendors = [],
 }: NewMembershipWizardProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -78,6 +82,9 @@ export function NewMembershipWizard({
 
   // Invoice Number
   const [invoiceNumber, setInvoiceNumber] = useState(nextInvoiceNumber);
+
+  // Sales channel: '' = direct, otherwise a vendor id
+  const [vendorId, setVendorId] = useState('');
 
   // Initial Payment
   const [recordInitialPayment, setRecordInitialPayment] = useState(autoRecordPayment);
@@ -234,6 +241,14 @@ export function NewMembershipWizard({
   // user types an explicit amount.
   const effectivePaymentAmount = paymentAmountEdited ? paymentAmount : totalDue;
 
+  // Vendor preview in integer cents (the database computes the authoritative values).
+  const selectedVendor = vendors.find((v) => v.id === vendorId) || null;
+  const totalDueCents = Math.round(totalDue * 100);
+  const commissionCents = selectedVendor
+    ? Math.round((totalDueCents * Number(selectedVendor.commission_rate)) / 100)
+    : 0;
+  const vendorNet = (totalDueCents - commissionCents) / 100;
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -263,7 +278,7 @@ export function NewMembershipWizard({
       return;
     }
 
-    if (recordInitialPayment && effectivePaymentAmount > totalDue) {
+    if (!selectedVendor && recordInitialPayment && effectivePaymentAmount > totalDue) {
       setError(`Payment amount cannot exceed the total due (${formatLKR(totalDue)}).`);
       return;
     }
@@ -282,7 +297,8 @@ export function NewMembershipWizard({
         discount_reason: discountReason || undefined,
         custom_invoice_number: isAdmin ? invoiceNumber : undefined,
         registration_id: registrationId || null,
-        initial_payment: recordInitialPayment && effectivePaymentAmount > 0
+        vendor_id: selectedVendor ? selectedVendor.id : null,
+        initial_payment: !selectedVendor && recordInitialPayment && effectivePaymentAmount > 0
           ? {
               amount: effectivePaymentAmount,
               payment_method: paymentMethod,
@@ -843,9 +859,42 @@ export function NewMembershipWizard({
               </span>
             </div>
 
+            {/* Sales channel */}
+            {vendors.length > 0 && (
+              <div className="py-4 border-b border-[#27272A] space-y-2">
+                <label htmlFor="sales-channel" className="block text-[11px] text-[#A1A1AA]">
+                  Sales channel
+                </label>
+                <select
+                  id="sales-channel"
+                  value={vendorId}
+                  onChange={(e) => setVendorId(e.target.value)}
+                  className="w-full h-10 px-2.5 bg-[#18181B] border border-[#27272A] rounded-lg text-xs text-[#F4F4F5] focus:outline-none focus:border-[#E5B842]"
+                >
+                  <option value="">Direct (paid at the gym)</option>
+                  {vendors.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name} (vendor app)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {/* Initial Payment Button / Options */}
             <div className="py-4 space-y-3">
-              {!recordInitialPayment ? (
+              {selectedVendor ? (
+                <div className="p-3.5 rounded-xl bg-[#18181B] border border-[#E5B842]/40 text-xs space-y-1.5">
+                  <p className="font-bold text-[#E5B842]">Collected by {selectedVendor.name}</p>
+                  <p className="text-[#D4D4D8] leading-relaxed">
+                    They will pay {formatLKR(vendorNet)} after {Number(selectedVendor.commission_rate)}% commission.
+                  </p>
+                  <p className="text-[10px] text-[#71717A]">
+                    No payment is recorded here and no payment receipt is sent. The member sees a
+                    normal fully paid invoice.
+                  </p>
+                </div>
+              ) : !recordInitialPayment ? (
                 <button
                   type="button"
                   onClick={() => {
