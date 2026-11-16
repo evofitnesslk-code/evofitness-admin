@@ -52,6 +52,9 @@ export function NewPurchaseClient({ suppliers, products }: NewPurchaseClientProp
   const [invoiceNo, setInvoiceNo] = useState('');
   const [purchaseDate, setPurchaseDate] = useState(todayISO());
   const [notes, setNotes] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<
+    'cash' | 'bank' | 'credit'
+  >('cash');
   const [lines, setLines] = useState<Line[]>([newLine()]);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -107,6 +110,7 @@ export function NewPurchaseClient({ suppliers, products }: NewPurchaseClientProp
       supplier_id: supplierId,
       invoice_grn_no: invoiceNo.trim(),
       purchase_date: purchaseDate,
+      payment_method: paymentMethod,
       notes: notes.trim() || undefined,
       lines: lines.map((l) => ({
         product_id: l.product_id,
@@ -185,6 +189,26 @@ export function NewPurchaseClient({ suppliers, products }: NewPurchaseClientProp
               onChange={(e) => setPurchaseDate(e.target.value)}
               className={inputCls}
             />
+          </div>
+          <div>
+            <label
+              htmlFor="purchase-payment"
+              className="block text-xs font-medium text-[#D4D4D8] mb-1"
+            >
+              Paid by <span className="text-[#EF4444]">*</span>
+            </label>
+            <select
+              id="purchase-payment"
+              value={paymentMethod}
+              onChange={(e) =>
+                setPaymentMethod(e.target.value as 'cash' | 'bank' | 'credit')
+              }
+              className={inputCls}
+            >
+              <option value="cash">Cash</option>
+              <option value="bank">Bank transfer</option>
+              <option value="credit">On credit (pay later)</option>
+            </select>
           </div>
           <div>
             <label

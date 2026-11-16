@@ -118,6 +118,7 @@ export function PurchasesListClient({
                   <th className="px-4 py-3 font-semibold">Invoice / GRN No.</th>
                   <th className="px-4 py-3 font-semibold">Supplier</th>
                   <th className="px-4 py-3 font-semibold">Purchase Date</th>
+                  <th className="px-4 py-3 font-semibold">Paid by</th>
                   <th className="px-4 py-3 font-semibold text-right">Lines</th>
                   <th className="px-4 py-3 font-semibold text-right">Amount</th>
                   <th className="px-4 py-3 font-semibold text-right">Actions</th>
@@ -138,6 +139,13 @@ export function PurchasesListClient({
                         </td>
                         <td className="px-4 py-3 text-[#A1A1AA]">
                           {formatDate(p.purchase_date)}
+                        </td>
+                        <td className="px-4 py-3 text-[#D4D4D8]">
+                          {p.payment_method === 'bank'
+                            ? 'Bank transfer'
+                            : p.payment_method === 'credit'
+                              ? 'On credit'
+                              : 'Cash'}
                         </td>
                         <td className="px-4 py-3 text-right text-[#D4D4D8]">
                           {lineCount}
@@ -179,7 +187,7 @@ export function PurchasesListClient({
                       </tr>
                       {expanded && (
                         <tr key={`${p.id}-detail`} className="bg-[#18181B]/40">
-                          <td colSpan={6} className="px-4 py-3">
+                          <td colSpan={7} className="px-4 py-3">
                             {p.notes && (
                               <p className="text-[11px] text-[#A1A1AA] mb-2">
                                 Notes: {p.notes}

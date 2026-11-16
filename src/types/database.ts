@@ -404,6 +404,7 @@ export interface StockPurchase {
   invoice_grn_no: string;
   purchase_date: string;
   subtotal: number;
+  payment_method: 'cash' | 'bank' | 'credit';
   notes: string | null;
   created_by: string | null;
   created_at: string;
