@@ -39,6 +39,11 @@ export default async function ReportsPage() {
           Monthly expirations
         </Link>
         {profile?.role === 'admin' && (
+          <Link href="/reports/financial" className="inline-flex min-h-11 items-center rounded-xl border border-[#E5B842]/35 px-4 text-sm font-medium text-[#F5D061] hover:border-[#E5B842]/60">
+            Financial reports
+          </Link>
+        )}
+        {profile?.role === 'admin' && (
           <Link href="/reports/trainers" className="inline-flex min-h-11 items-center rounded-xl border border-[#E5B842]/35 px-4 text-sm font-medium text-[#F5D061] hover:border-[#E5B842]/60">
             Trainer commissions
           </Link>

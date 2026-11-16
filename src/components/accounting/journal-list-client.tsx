@@ -7,7 +7,9 @@ import { Plus, Search } from 'lucide-react';
 import type { JournalListRow } from '@/types/accounting';
 import { fmtMoney, sourceLabel } from '@/types/accounting';
 import { formatDate } from '@/lib/utils';
-import { ExportMenu } from '@/components/shared/export-menu';
+import { FileSpreadsheet, FileText } from 'lucide-react';
+import { exportJournalEntries } from '@/app/actions/accounting';
+import { exportCsv, exportPdf, type ExportOptions } from '@/lib/export';
 
 const input =
   'min-h-11 rounded-xl border border-[#27272A] bg-[#09090B] px-3 text-sm text-[#F4F4F5] [color-scheme:dark]';
@@ -35,9 +37,38 @@ export function JournalListClient({
 }) {
   const router = useRouter();
   const [f, setF] = useState(filters);
+  const [exporting, setExporting] = useState<'Excel' | 'PDF' | null>(null);
+  const [exportNote, setExportNote] = useState('');
   const invalid = Boolean(f.from && f.to && f.from > f.to);
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const filtered = Boolean(filters.from || filters.to || filters.source || filters.q);
+
+  async function runExport(kind: 'Excel' | 'PDF') {
+    setExporting(kind);
+    setExportNote('');
+    const res = await exportJournalEntries({ from: filters.from, to: filters.to, source: filters.source, q: filters.q });
+    setExporting(null);
+    if (res.error) {
+      setExportNote(`Export failed: ${res.error}`);
+      return;
+    }
+    const options: ExportOptions<JournalListRow> = {
+      filename: 'journal',
+      title: 'Journal',
+      subtitle: `${filtered ? 'Filtered' : 'All entries'} - ${res.rows.length} ${res.rows.length === 1 ? 'entry' : 'entries'}${res.capped ? ' (first 10,000 only)' : ''}`,
+      rows: res.rows,
+      columns: [
+        { header: 'Entry', value: (r) => r.entry_number },
+        { header: 'Date', value: (r) => r.entry_date },
+        { header: 'Memo', value: (r) => r.memo },
+        { header: 'Source', value: (r) => sourceLabel(r.source_type) },
+        { header: 'Total', value: (r) => r.total, align: 'right', money: true },
+      ],
+    };
+    if (kind === 'Excel') exportCsv(options);
+    else exportPdf(options);
+    if (res.capped) setExportNote('The export holds the first 10,000 matching entries. Narrow the dates to export the rest.');
+  }
 
   function go(next: Filters) {
     const q = new URLSearchParams();
@@ -126,20 +157,23 @@ export function JournalListClient({
           {total} {total === 1 ? 'entry' : 'entries'}
           {total > pageSize && ` - page ${filters.page} of ${pages}`}
         </p>
-        <ExportMenu
-          filename="journal"
-          title="Journal"
-          subtitle={`${filtered ? 'Filtered' : 'All entries'} - page ${filters.page}`}
-          rows={rows}
-          columns={[
-            { header: 'Entry', value: (r) => r.entry_number },
-            { header: 'Date', value: (r) => r.entry_date },
-            { header: 'Memo', value: (r) => r.memo },
-            { header: 'Source', value: (r) => sourceLabel(r.source_type) },
-            { header: 'Total', value: (r) => r.total, align: 'right', money: true },
-          ]}
-        />
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          {(['Excel', 'PDF'] as const).map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              disabled={exporting !== null || total === 0}
+              onClick={() => runExport(kind)}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#27272A] px-3.5 text-sm text-[#D4D4D8] hover:border-[#3F3F46] hover:text-[#F4F4F5] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {kind === 'Excel' ? <FileSpreadsheet className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
+              {exporting === kind ? 'Preparing...' : kind}
+            </button>
+          ))}
+        </div>
       </div>
+
+      {exportNote && <p className="text-xs text-[#F59E0B]">{exportNote}</p>}
 
       {rows.length === 0 ? (
         <div className="rounded-2xl border border-[#27272A] bg-[#121214] p-10 text-center text-sm text-[#A1A1AA]">
