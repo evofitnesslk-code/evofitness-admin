@@ -238,6 +238,62 @@ export async function getJournal(filters: {
   return { rows, total: count ?? 0, pageSize: PAGE_SIZE, sources };
 }
 
+const EXPORT_CAP = 10000;
+
+/** Every entry matching the journal filters (not just the current page), for Excel/PDF export. */
+export async function exportJournalEntries(filters: {
+  from?: string;
+  to?: string;
+  source?: string;
+  q?: string;
+}): Promise<{ rows: JournalListRow[]; capped: boolean; error?: string }> {
+  const supabase = await createClient();
+  const text = (filters.q ?? '').trim().replace(/[,()%*\\]/g, ' ').replace(/\s+/g, ' ');
+  const rows: JournalListRow[] = [];
+  const batch = 1000;
+  let capped = false;
+
+  for (let start = 0; start < EXPORT_CAP; start += batch) {
+    let q = supabase
+      .from('journal_entries')
+      .select('id, entry_number, entry_date, memo, source_type, reverses_entry_id, journal_lines(debit)')
+      .order('entry_date', { ascending: false })
+      .order('entry_number', { ascending: false })
+      .range(start, start + batch - 1);
+    if (filters.from && DATE.test(filters.from)) q = q.gte('entry_date', filters.from);
+    if (filters.to && DATE.test(filters.to)) q = q.lte('entry_date', filters.to);
+    if (filters.source) q = q.eq('source_type', filters.source);
+    if (text) q = q.or(`memo.ilike.%${text}%,entry_number.ilike.%${text}%`);
+    const { data, error } = await q;
+    if (error) return { rows: [], capped: false, error: error.message };
+    const entries = (data ?? []) as unknown as Array<{
+      id: string;
+      entry_number: string;
+      entry_date: string;
+      memo: string;
+      source_type: string;
+      reverses_entry_id: string | null;
+      journal_lines: Array<{ debit: number }>;
+    }>;
+    for (const e of entries) {
+      rows.push({
+        id: e.id,
+        entry_number: e.entry_number,
+        entry_date: e.entry_date,
+        memo: e.memo,
+        source_type: e.source_type,
+        reverses_entry_id: e.reverses_entry_id,
+        reversed: false,
+        total: Math.round(e.journal_lines.reduce((sum, l) => sum + Math.round(num(l.debit) * 100), 0)) / 100,
+        line_count: e.journal_lines.length,
+      });
+    }
+    if (entries.length < batch) break;
+    if (start + batch >= EXPORT_CAP) capped = true;
+  }
+  return { rows, capped };
+}
+
 export async function getJournalEntry(id: string): Promise<JournalEntryDetail | null> {
   if (!UUID.test(id)) return null;
   const supabase = await createClient();
