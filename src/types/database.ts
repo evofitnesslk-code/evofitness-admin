@@ -437,3 +437,84 @@ export interface ProductSale {
   items?: ProductSaleItem[];
   member?: Member;
 }
+
+// ── Accounting foundation ────────────────────────────────────────────────────
+export type AccountType = 'asset' | 'liability' | 'equity' | 'income' | 'expense';
+
+export interface Account {
+  id: string;
+  code: string;
+  name: string;
+  type: AccountType;
+  /** Set for accounts the system posts to automatically; null for custom accounts. */
+  system_key: string | null;
+  description: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface JournalEntry {
+  id: string;
+  entry_number: string;
+  entry_date: string;
+  memo: string;
+  source_type: string;
+  source_id: string | null;
+  source_key: string | null;
+  reverses_entry_id: string | null;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface JournalLine {
+  id: string;
+  entry_id: string;
+  line_no: number;
+  account_id: string;
+  debit: number;
+  credit: number;
+  description: string | null;
+}
+
+/** Row of `v_ledger_lines`: one ledger line with its entry and account. */
+export interface LedgerLine {
+  line_id: string;
+  entry_id: string;
+  entry_number: string;
+  entry_date: string;
+  memo: string;
+  source_type: string;
+  source_id: string | null;
+  reverses_entry_id: string | null;
+  created_at: string;
+  line_no: number;
+  account_id: string;
+  account_code: string;
+  account_name: string;
+  account_type: AccountType;
+  system_key: string | null;
+  debit: number;
+  credit: number;
+  description: string | null;
+}
+
+/** Row of `account_balances(p_from, p_to)`. */
+export interface AccountBalance {
+  account_id: string;
+  code: string;
+  name: string;
+  type: AccountType;
+  system_key: string | null;
+  is_active: boolean;
+  total_debit: number;
+  total_credit: number;
+  /** Signed in the account's natural direction (debit for assets/expenses). */
+  balance: number;
+}
+
+export interface VatSettings {
+  enabled: boolean;
+  rate: number;
+  registration_no: string | null;
+}

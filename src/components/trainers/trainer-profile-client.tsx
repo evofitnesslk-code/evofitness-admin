@@ -13,7 +13,7 @@ import {
   type TrainerPayout,
 } from '@/app/actions/trainer-commissions';
 import { formatDate, formatLKR } from '@/lib/utils';
-import { DateRangeFilter } from '@/components/trainers/date-range-filter';
+import { DateRangeFilter } from '@/components/shared/date-range-filter';
 
 const field =
   'min-h-11 w-full rounded-xl border border-[#27272A] bg-[#09090B] px-3 text-sm text-[#F4F4F5] [color-scheme:dark] focus:border-[#E5B842] focus:outline-none';

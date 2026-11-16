@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import type { TrainerCommissionSummary } from '@/app/actions/trainer-commissions';
 import { formatLKR } from '@/lib/utils';
-import { DateRangeFilter } from '@/components/trainers/date-range-filter';
+import { DateRangeFilter } from '@/components/shared/date-range-filter';
 
 type SortKey = 'members' | 'commission' | 'revenue' | 'balance';
 

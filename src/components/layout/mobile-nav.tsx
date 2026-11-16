@@ -3,16 +3,8 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { Profile } from '@/types/database';
-import {
-  LayoutDashboard,
-  Users,
-  CreditCard,
-  Receipt,
-  Dumbbell,
-  BarChart3,
-  UserCog,
-  Package,
-} from 'lucide-react';
+import { Menu } from 'lucide-react';
+import { navItemsFor, MOBILE_PRIMARY_HREFS } from '@/lib/navigation';
 
 interface MobileNavProps {
   profile: Profile | null;
@@ -22,23 +14,28 @@ export function MobileNav({ profile }: MobileNavProps) {
   const pathname = usePathname();
   const isAdmin = profile?.role === 'admin';
 
+  const allItems = navItemsFor(isAdmin);
+  const primary = allItems.filter((item) => MOBILE_PRIMARY_HREFS.includes(item.href));
+  const overflow = allItems.filter((item) => !MOBILE_PRIMARY_HREFS.includes(item.href));
+  const shortLabels: Record<string, string> = { '/dashboard': 'Home', '/memberships': 'Orders' };
+  const moreActive =
+    pathname === '/more' ||
+    overflow.some((item) => pathname === item.href || pathname.startsWith(`${item.href}/`));
+
   const navItems = [
-    { label: 'Home', href: '/dashboard', icon: LayoutDashboard },
-    { label: 'Members', href: '/members', icon: Users },
-    { label: 'Orders', href: '/memberships', icon: Receipt },
-    { label: 'Shop', href: '/shop', icon: Package },
-    { label: 'Payments', href: '/payments', icon: CreditCard },
-    { label: 'Reports', href: '/reports', icon: BarChart3 },
-    ...(isAdmin
-      ? [{ label: 'Users', href: '/users', icon: UserCog }]
-      : [{ label: 'Trainers', href: '/trainers', icon: Dumbbell }]),
+    ...primary.map((item) => ({
+      label: shortLabels[item.href] ?? item.label,
+      href: item.href,
+      icon: item.icon,
+      active: pathname === item.href || pathname.startsWith(`${item.href}/`),
+    })),
+    { label: 'More', href: '/more', icon: Menu, active: moreActive },
   ];
 
   return (
     <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#121214]/95 backdrop-blur-xl border-t border-[#27272A] px-2 py-1.5 pb-safe flex items-center justify-around print:hidden">
       {navItems.map((item) => {
-        const isActive =
-          pathname === item.href || pathname.startsWith(`${item.href}/`);
+        const isActive = item.active;
         const Icon = item.icon;
 
         return (

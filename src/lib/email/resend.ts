@@ -3,7 +3,21 @@ import { generateInvoicePdfBuffer, type InvoicePdfData } from './invoice-pdf';
 
 let resendInstance: Resend | null = null;
 
+/**
+ * Master switch for all outbound email. Every send path goes through
+ * `getResendClient`, so nothing is delivered unless EMAIL_SENDING_ENABLED is
+ * explicitly "true" in the environment. Off by default so development and
+ * data migrations can never email real customers by accident.
+ */
+export function isEmailSendingEnabled(): boolean {
+  return process.env.EMAIL_SENDING_ENABLED === 'true';
+}
+
 export function getResendClient(): Resend | null {
+  if (!isEmailSendingEnabled()) {
+    console.warn('Email sending is switched off (EMAIL_SENDING_ENABLED is not "true").');
+    return null;
+  }
   const apiKey = process.env.RESEND_API_KEY || process.env.RESEND_API_KET;
   if (!apiKey || apiKey.startsWith('placeholder')) {
     console.warn('Resend API key not configured or is placeholder.');

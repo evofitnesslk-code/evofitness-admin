@@ -5,20 +5,8 @@ import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { logoutAction } from '@/app/actions/auth';
 import type { Profile } from '@/types/database';
-import {
-  LayoutDashboard,
-  Users,
-  CreditCard,
-  Receipt,
-  Dumbbell,
-  BarChart3,
-  UserCog,
-  LogOut,
-  ShieldCheck,
-  UserCheck,
-  ClipboardList,
-  Package,
-} from 'lucide-react';
+import { LogOut, ShieldCheck, UserCheck } from 'lucide-react';
+import { navItemsFor } from '@/lib/navigation';
 
 interface SidebarProps {
   profile: Profile | null;
@@ -29,19 +17,7 @@ export function Sidebar({ profile, pendingRegistrations = 0 }: SidebarProps) {
   const pathname = usePathname();
   const isAdmin = profile?.role === 'admin';
 
-  const navItems = [
-    { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-    { label: 'Registrations', href: '/registrations', icon: ClipboardList },
-    { label: 'Members', href: '/members', icon: Users },
-    { label: 'Memberships', href: '/memberships', icon: Receipt },
-    { label: 'Payments', href: '/payments', icon: CreditCard },
-    { label: 'Shop', href: '/shop', icon: Package },
-    { label: 'Trainers', href: '/trainers', icon: Dumbbell },
-    { label: 'Reports', href: '/reports', icon: BarChart3 },
-    ...(isAdmin
-      ? [{ label: 'Staff Users', href: '/users', icon: UserCog }]
-      : []),
-  ];
+  const navItems = navItemsFor(isAdmin);
 
   return (
     <aside className="hidden md:flex flex-col w-64 fixed left-4 top-4 bottom-4 z-30 border border-[#27272A] bg-[#121214]/95 backdrop-blur-xl rounded-2xl shadow-2xl overflow-hidden print:hidden shrink-0">
@@ -95,33 +71,40 @@ export function Sidebar({ profile, pendingRegistrations = 0 }: SidebarProps) {
 
       {/* Nav Links */}
       <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-        {navItems.map((item) => {
+        {navItems.map((item, index) => {
           const isActive =
             pathname === item.href || pathname.startsWith(`${item.href}/`);
           const Icon = item.icon;
+          const startsGroup = index === 0 || navItems[index - 1].group !== item.group;
 
           return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
-                isActive
-                  ? 'bg-[#E5B842]/10 text-[#E5B842] border border-[#E5B842]/30 font-semibold shadow-[0_2px_12px_rgba(229,184,66,0.1)]'
-                  : 'text-[#A1A1AA] hover:text-[#F4F4F5] hover:bg-[#18181B]'
-              }`}
-            >
-              <Icon
-                className={`w-4 h-4 shrink-0 ${
-                  isActive ? 'text-[#E5B842]' : 'text-[#71717A]'
-                }`}
-              />
-              <span className="truncate">{item.label}</span>
-              {item.href === '/registrations' && pendingRegistrations > 0 && (
-                <span className="ml-auto min-w-[20px] px-1.5 py-0.5 rounded-full bg-[#E5B842] text-[#09090B] text-[10px] font-bold text-center">
-                  {pendingRegistrations}
-                </span>
+            <div key={item.href}>
+              {startsGroup && index > 0 && (
+                <p className="px-3.5 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#71717A]">
+                  {item.group}
+                </p>
               )}
-            </Link>
+              <Link
+                href={item.href}
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all ${
+                  isActive
+                    ? 'bg-[#E5B842]/10 text-[#E5B842] border border-[#E5B842]/30 font-semibold shadow-[0_2px_12px_rgba(229,184,66,0.1)]'
+                    : 'text-[#A1A1AA] hover:text-[#F4F4F5] hover:bg-[#18181B]'
+                }`}
+              >
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    isActive ? 'text-[#E5B842]' : 'text-[#71717A]'
+                  }`}
+                />
+                <span className="truncate">{item.label}</span>
+                {item.href === '/registrations' && pendingRegistrations > 0 && (
+                  <span className="ml-auto min-w-[20px] px-1.5 py-0.5 rounded-full bg-[#E5B842] text-[#09090B] text-[10px] font-bold text-center">
+                    {pendingRegistrations}
+                  </span>
+                )}
+              </Link>
+            </div>
           );
         })}
       </nav>
