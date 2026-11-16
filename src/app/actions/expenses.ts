@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import type { Expense, ExpenseCategory, RecordExpenseInput } from '@/types/expenses';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function getAuthed() {
   const supabase = await createClient();
@@ -18,6 +19,9 @@ async function getAuthed() {
 
 function friendly(message: string): string {
   if (message.includes('not authorized')) return 'You do not have permission to do that.';
+  if (message.includes('expenses_total_positive')) {
+    return 'An expense bought entirely on credit is not enabled yet. Enter at least a small Cash, Bank or Other amount, or ask your developer to apply the pending database update.';
+  }
   return message;
 }
 
@@ -46,6 +50,13 @@ export async function getExpenses(from: string, to: string): Promise<{ rows: Exp
   return { rows: (data ?? []) as unknown as Expense[] };
 }
 
+/** Active suppliers, for choosing who an on-credit expense is owed to. */
+export async function getExpenseSuppliers(): Promise<{ id: string; name: string }[]> {
+  const { supabase } = await getAuthed();
+  const { data } = await supabase.from('suppliers').select('id, name').eq('is_active', true).order('name');
+  return (data ?? []) as { id: string; name: string }[];
+}
+
 /** Supplier names and previously used payees, for the payee datalist. */
 export async function getPayeeSuggestions(): Promise<string[]> {
   const { supabase } = await getAuthed();
@@ -68,22 +79,31 @@ export async function getPayeeSuggestions(): Promise<string[]> {
 }
 
 export async function recordExpense(input: RecordExpenseInput): Promise<{ error?: string; id?: string }> {
-  const { supabase, user } = await getAuthed();
+  const { supabase, user, role } = await getAuthed();
   if (!user) return { error: 'You must be signed in.' };
   if (!DATE.test(input.expense_date)) return { error: 'Enter a valid date.' };
   if (!input.category_id) return { error: 'Choose a category.' };
   if (!input.description.trim()) return { error: 'Description is required.' };
-  for (const n of [input.cash, input.bank, input.other]) {
+  const payable = input.payable ?? 0;
+  for (const n of [input.cash, input.bank, input.other, payable]) {
     if (!Number.isFinite(n) || n < 0 || Math.round(n * 100) / 100 !== n) {
       return { error: 'Amounts must be positive with at most 2 decimals.' };
     }
   }
-  if (input.cash + input.bank + input.other <= 0) return { error: 'Enter an amount in Cash, Bank or Other.' };
+  if (input.cash + input.bank + input.other + payable <= 0) {
+    return { error: 'Enter an amount in Cash, Bank, Other or On credit.' };
+  }
+  if (payable > 0) {
+    if (role !== 'admin') return { error: 'Only administrators can record an expense on supplier credit.' };
+    if (!input.supplier_id || !UUID.test(input.supplier_id)) return { error: 'Choose the supplier you owe.' };
+    if (input.due_date && !DATE.test(input.due_date)) return { error: 'Enter a valid due date.' };
+    if (input.due_date && input.due_date < input.expense_date) return { error: 'Due date cannot be before the expense date.' };
+  }
 
-  // Link to a supplier when the payee exactly matches a supplier name.
-  let supplierId: string | null = null;
+  // Link to a supplier: the explicit choice, else when the payee exactly matches a supplier name.
+  let supplierId: string | null = payable > 0 ? (input.supplier_id ?? null) : null;
   const payee = input.payee.trim();
-  if (payee) {
+  if (!supplierId && payee) {
     const { data } = await supabase
       .from('suppliers')
       .select('id')
@@ -101,11 +121,14 @@ export async function recordExpense(input: RecordExpenseInput): Promise<{ error?
     p_cash: input.cash,
     p_bank: input.bank,
     p_other: input.other,
+    p_payable: payable,
+    p_due_date: payable > 0 ? input.due_date || null : null,
     p_remarks: input.remarks.trim() || null,
     p_request_key: input.request_key,
   });
   if (error) return { error: friendly(error.message) };
   revalidatePath('/expenses');
+  revalidatePath('/liabilities');
   return { id: data as string };
 }
 
@@ -117,6 +140,7 @@ export async function voidExpense(expenseId: string, reason: string): Promise<{ 
   const { error } = await supabase.rpc('void_expense', { p_expense_id: expenseId, p_reason: reason });
   if (error) return { error: friendly(error.message) };
   revalidatePath('/expenses');
+  revalidatePath('/liabilities');
   return {};
 }
 

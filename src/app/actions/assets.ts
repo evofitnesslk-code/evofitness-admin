@@ -12,6 +12,7 @@ import type {
   AssetSupplierOption,
   DisposeAssetInput,
   RegisterAssetInput,
+  UpdateAssetInput,
 } from '@/types/assets';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -100,6 +101,11 @@ export async function registerAsset(input: RegisterAssetInput): Promise<ActionRe
   if (!Number.isInteger(input.quantity) || input.quantity < 1) return { error: 'Quantity must be at least 1.' };
   if (!DATE.test(input.purchase_date)) return { error: 'Enter the purchase date.' };
   if (input.supplier_id && !UUID.test(input.supplier_id)) return { error: 'Invalid supplier.' };
+  if (input.payment_source === 'payable') {
+    if (!input.supplier_id) return { error: 'Choose the supplier you owe for an asset bought on credit.' };
+    if (input.due_date && !DATE.test(input.due_date)) return { error: 'Enter a valid due date.' };
+    if (input.due_date && input.due_date < input.purchase_date) return { error: 'Due date cannot be before the purchase date.' };
+  }
 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc('register_asset', {
@@ -116,11 +122,51 @@ export async function registerAsset(input: RegisterAssetInput): Promise<ActionRe
     p_invoice_grn_no: input.invoice_grn_no || null,
     p_serial_no: input.serial_no || null,
     p_location: input.location || null,
+    p_depreciation_start: null,
+    p_due_date: input.payment_source === 'payable' ? input.due_date || null : null,
     p_request_key: input.request_key,
   });
   if (error) return { error: friendly(error.message) };
   revalidatePath('/assets');
+  revalidatePath('/liabilities');
   return { data: data as string };
+}
+
+export async function updateAsset(input: UpdateAssetInput): Promise<ActionResult<null>> {
+  if (!(await requireAdmin())) return { error: 'Only administrators can manage assets.' };
+  if (!UUID.test(input.asset_id)) return { error: 'Invalid asset.' };
+  if (!input.name?.trim()) return { error: 'Enter the asset name.' };
+  if (!UUID.test(input.category_id)) return { error: 'Choose a category.' };
+  if (input.supplier_id && !UUID.test(input.supplier_id)) return { error: 'Invalid supplier.' };
+  if (!Number.isFinite(input.cost) || input.cost <= 0) return { error: 'Cost must be greater than zero.' };
+  if (!Number.isFinite(input.residual_value) || input.residual_value < 0 || input.residual_value >= input.cost) {
+    return { error: 'Residual value must be zero or more, and less than the cost.' };
+  }
+  if (!Number.isInteger(input.useful_life_months) || input.useful_life_months <= 0) {
+    return { error: 'Useful life must be a whole number of months.' };
+  }
+  if (!DATE.test(input.depreciation_start)) return { error: 'Enter the depreciation start month.' };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc('update_asset', {
+    p_asset_id: input.asset_id,
+    p_name: input.name,
+    p_category_id: input.category_id,
+    p_description: input.description || null,
+    p_supplier_id: input.supplier_id || null,
+    p_invoice_grn_no: input.invoice_grn_no || null,
+    p_serial_no: input.serial_no || null,
+    p_location: input.location || null,
+    p_cost: input.cost,
+    p_residual_value: input.residual_value,
+    p_useful_life_months: input.useful_life_months,
+    p_depreciation_start: input.depreciation_start,
+  });
+  if (error) return { error: friendly(error.message) };
+  revalidatePath('/assets');
+  revalidatePath(`/assets/${input.asset_id}`);
+  revalidatePath('/liabilities');
+  return { data: null };
 }
 
 export async function runAssetDepreciation(): Promise<ActionResult<number>> {

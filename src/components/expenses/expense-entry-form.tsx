@@ -14,9 +14,14 @@ const label = 'block text-[11px] font-medium text-[#A1A1AA]';
 export function ExpenseEntryForm({
   categories,
   payees,
+  suppliers = [],
+  canUseCredit = false,
 }: {
   categories: ExpenseCategory[];
   payees: string[];
+  suppliers?: { id: string; name: string }[];
+  /** Admins can leave part of an expense unpaid on supplier credit. */
+  canUseCredit?: boolean;
 }) {
   const router = useRouter();
   const active = categories.filter((c) => c.is_active);
@@ -27,6 +32,9 @@ export function ExpenseEntryForm({
   const [cash, setCash] = useState('');
   const [bank, setBank] = useState('');
   const [other, setOther] = useState('');
+  const [credit, setCredit] = useState('');
+  const [supplierId, setSupplierId] = useState('');
+  const [dueDate, setDueDate] = useState('');
   const [remarks, setRemarks] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,8 +46,11 @@ export function ExpenseEntryForm({
   const cashC = parseCents(cash);
   const bankC = parseCents(bank);
   const otherC = parseCents(other);
-  const amountsValid = !Number.isNaN(cashC) && !Number.isNaN(bankC) && !Number.isNaN(otherC);
-  const totalC = amountsValid ? cashC + bankC + otherC : 0;
+  const creditC = canUseCredit ? parseCents(credit) : 0;
+  const amountsValid =
+    !Number.isNaN(cashC) && !Number.isNaN(bankC) && !Number.isNaN(otherC) && !Number.isNaN(creditC);
+  const totalC = amountsValid ? cashC + bankC + otherC + creditC : 0;
+  const usingCredit = amountsValid && creditC > 0;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -49,8 +60,10 @@ export function ExpenseEntryForm({
     if (!categoryId) return setError('Choose a category.');
     if (!description.trim()) return setError('Description is required.');
     if (!amountsValid) return setError('Amounts must be numbers with at most 2 decimals.');
-    if (totalC <= 0) return setError('Enter an amount in Cash, Bank or Other.');
+    if (totalC <= 0) return setError('Enter an amount in Cash, Bank, Other or On credit.');
     if (date > colomboToday()) return setError('Date cannot be in the future.');
+    if (usingCredit && !supplierId) return setError('Choose the supplier you owe for the on-credit part.');
+    if (usingCredit && dueDate && dueDate < date) return setError('Due date cannot be before the expense date.');
 
     setSaving(true);
     const res = await recordExpense({
@@ -61,6 +74,9 @@ export function ExpenseEntryForm({
       cash: cashC / 100,
       bank: bankC / 100,
       other: otherC / 100,
+      payable: creditC / 100,
+      supplier_id: usingCredit ? supplierId : null,
+      due_date: usingCredit ? dueDate || null : null,
       remarks,
       request_key: requestKey.current,
     });
@@ -77,6 +93,9 @@ export function ExpenseEntryForm({
     setCash('');
     setBank('');
     setOther('');
+    setCredit('');
+    setSupplierId('');
+    setDueDate('');
     setRemarks('');
     if (!keepContext.current) {
       setDate(colomboToday());
@@ -156,6 +175,7 @@ export function ExpenseEntryForm({
           ['Cash', cash, setCash, cashC],
           ['Bank', bank, setBank, bankC],
           ['Other', other, setOther, otherC],
+          ...(canUseCredit ? [['On credit', credit, setCredit, creditC] as const] : []),
         ] as const).map(([name, value, set, cents]) => (
           <label key={name} className={label}>
             {name} (LKR)
@@ -169,6 +189,28 @@ export function ExpenseEntryForm({
             />
           </label>
         ))}
+        {usingCredit && (
+          <>
+            <label className={`${label} sm:col-span-2`}>
+              Supplier you owe (for the on-credit part)
+              <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} required className={`${field} mt-1`}>
+                <option value="">Select…</option>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={`${label} sm:col-span-2`}>
+              Due date
+              <input type="date" value={dueDate} min={date} onChange={(e) => setDueDate(e.target.value)} className={`${field} mt-1`} />
+            </label>
+            <p className="text-[11px] text-[#71717A] sm:col-span-2 lg:col-span-4">
+              The on-credit part becomes a supplier bill under Liabilities. Pay it there when the money goes out.
+            </p>
+          </>
+        )}
         <div className={label}>
           Total
           <div className="mt-1 flex min-h-11 items-center justify-end rounded-xl border border-[#E5B842]/35 bg-[#18181B] px-3 text-sm font-semibold tabular-nums text-[#E5B842]">

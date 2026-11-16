@@ -293,6 +293,7 @@ function AddAssetModal({
   const [residual, setResidual] = useState('0');
   const [opening, setOpening] = useState(false);
   const [source, setSource] = useState<AssetPaymentSource>('cash');
+  const [dueDate, setDueDate] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, startSave] = useTransition();
 
@@ -327,6 +328,9 @@ function AddAssetModal({
     if (costC === null || costC <= 0) return setError('Enter the cost as an amount greater than zero (up to 2 decimals).');
     if (resC === null || resC >= costC) return setError('Residual value must be zero or more, and less than the cost.');
     if (!lifeOk) return setError('Enter the useful life as a whole number of months.');
+    const onCredit = !opening && source === 'payable';
+    if (onCredit && !supplierId) return setError('Choose the supplier you owe for an asset bought on credit.');
+    if (onCredit && dueDate && dueDate < purchaseDate) return setError('Due date cannot be before the purchase date.');
     const q = Number(qty);
     if (!Number.isInteger(q) || q < 1) return setError('Quantity must be at least 1.');
     startSave(async () => {
@@ -344,6 +348,7 @@ function AddAssetModal({
         invoice_grn_no: invoice,
         serial_no: serial,
         location,
+        due_date: onCredit ? dueDate || null : null,
         request_key: requestKey,
       });
       if (res.error !== undefined) setError(res.error);
@@ -383,7 +388,7 @@ function AddAssetModal({
             <input type="date" className={inputCls} value={purchaseDate} max={todayColombo()} onChange={(e) => setPurchaseDate(e.target.value)} />
           </div>
           <div>
-            <label className={labelCls}>Supplier</label>
+            <label className={labelCls}>Supplier{!opening && source === 'payable' ? ' *' : ''}</label>
             <select className={inputCls} value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
               <option value="">None</option>
               {suppliers.map((s) => (
@@ -445,7 +450,15 @@ function AddAssetModal({
                 <option value="cash">Cash in hand</option>
                 <option value="bank">Bank account</option>
                 <option value="other">Other funds</option>
+                <option value="payable">On credit (pay the supplier later)</option>
               </select>
+              {source === 'payable' && (
+                <div className="mt-3">
+                  <label className={labelCls}>Payment due date</label>
+                  <input type="date" className={inputCls} value={dueDate} min={purchaseDate} onChange={(e) => setDueDate(e.target.value)} />
+                  <p className={hintCls}>The supplier above is owed the full cost. It appears under Liabilities as a supplier bill.</p>
+                </div>
+              )}
             </div>
           )}
         </div>

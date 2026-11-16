@@ -2,11 +2,17 @@
 
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { Loader2, Trash2, Info } from 'lucide-react';
+import { Loader2, Trash2, Info, Pencil } from 'lucide-react';
 import { ExportMenu } from '@/components/shared/export-menu';
 import { formatDate, formatLKR } from '@/lib/utils';
-import { disposeAsset } from '@/app/actions/assets';
-import type { AssetDisposalMethod, AssetRow, AssetScheduleRow } from '@/types/assets';
+import { disposeAsset, updateAsset } from '@/app/actions/assets';
+import type {
+  AssetCategory,
+  AssetDisposalMethod,
+  AssetRow,
+  AssetScheduleRow,
+  AssetSupplierOption,
+} from '@/types/assets';
 import {
   BackLink,
   Modal,
@@ -15,6 +21,7 @@ import {
   hintCls,
   inputCls,
   labelCls,
+  primaryBtn,
   toCents,
   todayColombo,
 } from './asset-ui';
@@ -24,11 +31,23 @@ const SOURCE_LABEL: Record<string, string> = {
   bank: 'Bank account',
   other: 'Other funds',
   opening: 'Owned before using this system',
+  payable: 'On supplier credit',
 };
 
-export function AssetDetailClient({ asset, schedule }: { asset: AssetRow; schedule: AssetScheduleRow[] }) {
+export function AssetDetailClient({
+  asset,
+  schedule,
+  categories,
+  suppliers,
+}: {
+  asset: AssetRow;
+  schedule: AssetScheduleRow[];
+  categories: AssetCategory[];
+  suppliers: AssetSupplierOption[];
+}) {
   const router = useRouter();
   const [disposing, setDisposing] = useState(false);
+  const [editing, setEditing] = useState(false);
   const disposed = asset.status === 'disposed';
 
   return (
@@ -40,15 +59,20 @@ export function AssetDetailClient({ asset, schedule }: { asset: AssetRow; schedu
           <h1 className="text-xl font-bold tracking-tight text-[#F4F4F5]">{asset.name}</h1>
           <p className="mt-0.5 text-xs text-[#A1A1AA]">{asset.category_name}</p>
         </div>
-        {!disposed && (
-          <button
-            type="button"
-            className={`${ghostBtn} !border-[#EF4444]/40 !text-[#EF4444]`}
-            onClick={() => setDisposing(true)}
-          >
-            <Trash2 className="h-4 w-4" /> Dispose
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={ghostBtn} onClick={() => setEditing(true)}>
+            <Pencil className="h-4 w-4" /> Edit
           </button>
-        )}
+          {!disposed && (
+            <button
+              type="button"
+              className={`${ghostBtn} !border-[#EF4444]/40 !text-[#EF4444]`}
+              onClick={() => setDisposing(true)}
+            >
+              <Trash2 className="h-4 w-4" /> Dispose
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -143,6 +167,19 @@ export function AssetDetailClient({ asset, schedule }: { asset: AssetRow; schedu
         )}
       </div>
 
+      {editing && (
+        <EditAssetModal
+          asset={asset}
+          categories={categories}
+          suppliers={suppliers}
+          onClose={() => setEditing(false)}
+          onDone={() => {
+            setEditing(false);
+            router.refresh();
+          }}
+        />
+      )}
+
       {disposing && (
         <DisposeModal
           asset={asset}
@@ -172,6 +209,168 @@ function Field({ label, value }: { label: string; value: string | null | undefin
       <p className="text-[#71717A]">{label}</p>
       <p className="text-[#F4F4F5]">{value || '-'}</p>
     </div>
+  );
+}
+
+function EditAssetModal({
+  asset,
+  categories,
+  suppliers,
+  onClose,
+  onDone,
+}: {
+  asset: AssetRow;
+  categories: AssetCategory[];
+  suppliers: AssetSupplierOption[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const moneyText = (n: number) => {
+    const c = Math.round(n * 100);
+    return `${Math.floor(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+  };
+  // Cost, residual value, life and start month are locked once depreciation is posted.
+  const locked = asset.months_posted > 0 || asset.status !== 'active';
+  const [name, setName] = useState(asset.name);
+  const [categoryId, setCategoryId] = useState(asset.category_id);
+  const [description, setDescription] = useState(asset.description ?? '');
+  const [supplierId, setSupplierId] = useState(asset.supplier_id ?? '');
+  const [invoice, setInvoice] = useState(asset.invoice_grn_no ?? '');
+  const [serial, setSerial] = useState(asset.serial_no ?? '');
+  const [location, setLocation] = useState(asset.location ?? '');
+  const [cost, setCost] = useState(moneyText(asset.cost));
+  const [residual, setResidual] = useState(moneyText(asset.residual_value));
+  const [life, setLife] = useState(String(asset.useful_life_months));
+  const [startMonth, setStartMonth] = useState(asset.depreciation_start.slice(0, 7));
+  const [error, setError] = useState<string | null>(null);
+  const [saving, startSave] = useTransition();
+
+  const credit = asset.payment_source === 'payable';
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!name.trim()) return setError('Enter the asset name.');
+    if (credit && !supplierId) return setError('This asset was bought on credit, so a supplier is required.');
+    const costC = toCents(cost);
+    const resC = toCents(residual || '0');
+    const lifeN = Number(life);
+    if (costC === null || costC <= 0) return setError('Enter the cost as an amount greater than zero (up to 2 decimals).');
+    if (resC === null || resC >= costC) return setError('Residual value must be zero or more, and less than the cost.');
+    if (!Number.isInteger(lifeN) || lifeN <= 0) return setError('Enter the useful life as a whole number of months.');
+    if (!/^\d{4}-\d{2}$/.test(startMonth)) return setError('Choose the depreciation start month.');
+    startSave(async () => {
+      const res = await updateAsset({
+        asset_id: asset.id,
+        name,
+        category_id: categoryId,
+        description,
+        supplier_id: supplierId || null,
+        invoice_grn_no: invoice,
+        serial_no: serial,
+        location,
+        cost: costC / 100,
+        residual_value: resC / 100,
+        useful_life_months: lifeN,
+        depreciation_start: `${startMonth}-01`,
+      });
+      if (res.error !== undefined) setError(res.error);
+      else onDone();
+    });
+  }
+
+  return (
+    <Modal title={`Edit ${asset.asset_code}`} onClose={onClose} wide>
+      <form onSubmit={submit} className="space-y-4">
+        {error && (
+          <div role="alert" className="rounded-xl border border-[#EF4444]/30 bg-[#EF4444]/10 p-3 text-xs text-[#EF4444]">{error}</div>
+        )}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label className={labelCls}>Name *</label>
+            <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div>
+            <label className={labelCls}>Category *</label>
+            <select className={inputCls} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+              {categories
+                .filter((c) => c.is_active || c.id === asset.category_id)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>Supplier{credit ? ' *' : ''}</label>
+            <select className={inputCls} value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+              {!credit && <option value="">None</option>}
+              {credit && !supplierId && <option value="">Choose a supplier</option>}
+              {suppliers.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>Invoice / GRN no.</label>
+            <input className={inputCls} value={invoice} onChange={(e) => setInvoice(e.target.value)} />
+          </div>
+          <div>
+            <label className={labelCls}>Serial no.</label>
+            <input className={inputCls} value={serial} onChange={(e) => setSerial(e.target.value)} />
+          </div>
+          <div>
+            <label className={labelCls}>Location</label>
+            <input className={inputCls} value={location} onChange={(e) => setLocation(e.target.value)} />
+          </div>
+          <div>
+            <label className={labelCls}>Notes</label>
+            <input className={inputCls} value={description} onChange={(e) => setDescription(e.target.value)} />
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-[#27272A] bg-[#18181B] p-3">
+          <p className="mb-3 text-xs font-medium text-[#F4F4F5]">Cost and depreciation</p>
+          {locked && (
+            <p className="mb-3 flex items-start gap-2 text-[11px] text-[#F59E0B]">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              {asset.status !== 'active'
+                ? 'This asset has been disposed, so these figures can no longer be changed.'
+                : 'Depreciation has already been posted for this asset, so these figures can no longer be changed.'}
+            </p>
+          )}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className={labelCls}>Total cost (LKR)</label>
+              <input className={inputCls} inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} disabled={locked} />
+              {!locked && (
+                <p className={hintCls}>
+                  Changing the cost reverses and reposts the purchase entry{credit ? ' and updates the supplier bill' : ''}.
+                </p>
+              )}
+            </div>
+            <div>
+              <label className={labelCls}>Residual value (LKR)</label>
+              <input className={inputCls} inputMode="decimal" value={residual} onChange={(e) => setResidual(e.target.value)} disabled={locked} />
+            </div>
+            <div>
+              <label className={labelCls}>Useful life (months)</label>
+              <input className={inputCls} inputMode="numeric" value={life} onChange={(e) => setLife(e.target.value)} disabled={locked} />
+            </div>
+            <div>
+              <label className={labelCls}>Depreciation starts</label>
+              <input type="month" className={inputCls} value={startMonth} min={asset.purchase_date.slice(0, 7)} onChange={(e) => setStartMonth(e.target.value)} disabled={locked} />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2">
+          <button type="button" className={ghostBtn} onClick={onClose} disabled={saving}>Cancel</button>
+          <button type="submit" className={primaryBtn} disabled={saving}>
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />} Save changes
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

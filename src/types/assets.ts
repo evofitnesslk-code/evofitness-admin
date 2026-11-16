@@ -1,4 +1,4 @@
-export type AssetPaymentSource = 'cash' | 'bank' | 'other' | 'opening';
+export type AssetPaymentSource = 'cash' | 'bank' | 'other' | 'opening' | 'payable';
 export type AssetStatus = 'active' | 'disposed';
 export type AssetDisposalMethod = 'cash' | 'bank' | 'other';
 
@@ -71,7 +71,24 @@ export interface RegisterAssetInput {
   invoice_grn_no?: string;
   serial_no?: string;
   location?: string;
+  /** Only used when payment_source is 'payable' (bought on supplier credit). */
+  due_date?: string | null;
   request_key: string;
+}
+
+export interface UpdateAssetInput {
+  asset_id: string;
+  name: string;
+  category_id: string;
+  description: string;
+  supplier_id: string | null;
+  invoice_grn_no: string;
+  serial_no: string;
+  location: string;
+  cost: number;
+  residual_value: number;
+  useful_life_months: number;
+  depreciation_start: string;
 }
 
 export interface DisposeAssetInput {

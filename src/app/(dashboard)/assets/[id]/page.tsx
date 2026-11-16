@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { getCurrentUserProfile } from '@/app/actions/auth';
-import { getAssetRegister, getAssetSchedule } from '@/app/actions/assets';
+import { getAssetCategories, getAssetRegister, getAssetSchedule, getAssetSuppliers } from '@/app/actions/assets';
 import { isAdminRole } from '@/lib/roles';
 import { AssetDetailClient } from '@/components/assets/asset-detail-client';
 import { AdminOnly, LoadError } from '@/components/assets/asset-ui';
@@ -14,11 +14,19 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
   if (!isAdminRole(profile?.role)) return <AdminOnly />;
   if (!UUID.test(id)) notFound();
 
-  const [register, schedule] = await Promise.all([getAssetRegister(), getAssetSchedule(id)]);
+  const [register, schedule, categories, suppliers] = await Promise.all([
+    getAssetRegister(),
+    getAssetSchedule(id),
+    getAssetCategories(),
+    getAssetSuppliers(),
+  ]);
   if (register.error !== undefined) return <LoadError message={register.error} />;
   const asset = register.data.find((a) => a.id === id);
   if (!asset) notFound();
   if (schedule.error !== undefined) return <LoadError message={schedule.error} />;
+  if (categories.error !== undefined) return <LoadError message={categories.error} />;
 
-  return <AssetDetailClient asset={asset} schedule={schedule.data} />;
+  return (
+    <AssetDetailClient asset={asset} schedule={schedule.data} categories={categories.data} suppliers={suppliers} />
+  );
 }
