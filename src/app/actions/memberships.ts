@@ -16,6 +16,8 @@ export interface CreateMembershipInput {
   discount_value?: number;
   discount_reason?: string;
   custom_invoice_number?: string;
+  /** Vendor app the order is sold through; null/undefined = direct sale. */
+  vendor_id?: string | null;
   /**
    * The reviewed application this order was created from. When present, every
    * member linked to that application (the primary plus each additional
@@ -27,6 +29,28 @@ export interface CreateMembershipInput {
     payment_method: PaymentMethod;
     notes?: string;
   };
+}
+
+type SupabaseServer = Awaited<ReturnType<typeof createClient>>;
+
+/** Vendor orders are settled by the vendor, so they read as paid with no balance. */
+function settledAmounts(m: { vendor_id?: string | null; total_due: number | string }, paid: number) {
+  if (m.vendor_id) {
+    return { paid: Number(m.total_due), balance: 0 };
+  }
+  return { paid, balance: Math.max(0, Number(m.total_due) - paid) };
+}
+
+/** Admin only (the database returns nothing for staff): attach payout status to vendor orders. */
+async function attachVendorPayouts(supabase: SupabaseServer, list: Membership[]) {
+  const ids = list.filter((m) => m.vendor_id).map((m) => m.id);
+  if (ids.length === 0) return list;
+  const { data } = await supabase.rpc('membership_vendor_payout_status', { p_membership_ids: ids });
+  const byId = new Map<string, { payout_no: string; payout_date: string }>();
+  for (const row of (data ?? []) as Array<{ membership_id: string; payout_no: string; payout_date: string }>) {
+    byId.set(row.membership_id, { payout_no: row.payout_no, payout_date: row.payout_date });
+  }
+  return list.map((m) => (m.vendor_id ? { ...m, vendor_payout: byId.get(m.id) ?? null } : m));
 }
 
 export async function getNextInvoiceNumber(): Promise<string> {
@@ -67,6 +91,7 @@ export async function getMemberships(params?: {
       member:members(*),
       plan:membership_plans(*),
       trainer:trainers(*),
+      vendor:vendors(id, name),
       payments(*)
     `)
     .order('created_at', { ascending: false });
@@ -84,12 +109,12 @@ export async function getMemberships(params?: {
   type MembershipRow = Membership & {
     payments?: Array<Pick<Payment, 'amount'>> | null;
   };
-  const result: Membership[] = ((data || []) as MembershipRow[]).map((m) => {
-    const paid = (m.payments || []).reduce(
+  const mapped: Membership[] = ((data || []) as MembershipRow[]).map((m) => {
+    const rawPaid = (m.payments || []).reduce(
       (sum: number, p: Pick<Payment, 'amount'>) => sum + Number(p.amount),
       0
     );
-    const balance = Math.max(0, Number(m.total_due) - paid);
+    const { paid, balance } = settledAmounts(m, rawPaid);
 
     // Dynamic check if expired
     let currentStatus = m.status;
@@ -107,6 +132,8 @@ export async function getMemberships(params?: {
       outstanding_balance: balance,
     };
   });
+
+  const result = await attachVendorPayouts(supabase, mapped);
 
   if (params?.search && params.search.trim().length > 0) {
     const s = params.search.trim().toLowerCase();
@@ -132,6 +159,7 @@ export async function getMembershipById(id: string) {
       member:members(*),
       plan:membership_plans(*),
       trainer:trainers(*),
+      vendor:vendors(id, name),
       payments(*)
     `)
     .eq('id', id)
@@ -142,17 +170,16 @@ export async function getMembershipById(id: string) {
   }
 
   const memberPayments = (data.payments ?? []) as Array<Pick<Payment, 'amount'>>;
-  const paid = memberPayments.reduce(
+  const rawPaid = memberPayments.reduce(
     (sum: number, p: Pick<Payment, 'amount'>) => sum + Number(p.amount),
     0
   );
-  const balance = Math.max(0, Number(data.total_due) - paid);
+  const { paid, balance } = settledAmounts(data, rawPaid);
 
-  return {
-    ...data,
-    paid_amount: paid,
-    outstanding_balance: balance,
-  } as Membership;
+  const [withPayout] = await attachVendorPayouts(supabase, [
+    { ...data, paid_amount: paid, outstanding_balance: balance } as Membership,
+  ]);
+  return withPayout;
 }
 
 export async function createMembership(input: CreateMembershipInput) {
@@ -271,6 +298,21 @@ export async function createMembership(input: CreateMembershipInput) {
     };
   }
 
+  // Vendor channel: validated here for a friendly message; the database snapshots
+  // the commission rate itself and never trusts the client.
+  let vendorId: string | null = null;
+  if (input.vendor_id) {
+    const { data: vendor } = await supabase
+      .from('vendors')
+      .select('id, is_active')
+      .eq('id', input.vendor_id)
+      .maybeSingle();
+    if (!vendor || !vendor.is_active) {
+      return { error: 'The selected vendor app is not available.' };
+    }
+    vendorId = vendor.id;
+  }
+
   // 6. Calculate End Date based on Plan duration
   const startDate = new Date(input.start_date);
   let endDate: Date;
@@ -305,6 +347,7 @@ export async function createMembership(input: CreateMembershipInput) {
         status: 'active',
         created_by: user.id,
         registration_id: input.registration_id || null,
+        vendor_id: vendorId,
       },
     ])
     .select()
@@ -368,7 +411,9 @@ export async function createMembership(input: CreateMembershipInput) {
   }
 
   // 8. If initial payment provided, record it
+  // Vendor orders are settled by the vendor: no member payment is recorded.
   if (
+    !vendorId &&
     input.initial_payment &&
     input.initial_payment.amount &&
     input.initial_payment.amount > 0
@@ -404,12 +449,14 @@ export async function createMembership(input: CreateMembershipInput) {
         total_due: totalDue,
         discount_type: discountType,
         discount_amount: discountAmount,
+        vendor_id: vendorId,
       },
     },
   ]);
 
   // 9. Automatically dispatch invoice receipt email if member has email
-  if (input.member_id) {
+  // (Vendor orders queue no payment receipt.)
+  if (input.member_id && !vendorId) {
     sendMembershipInvoiceEmail(newMembership.id).catch((emailErr) => {
       console.error('Automatic invoice receipt email failed to send:', emailErr);
     });
@@ -424,7 +471,8 @@ export async function createMembership(input: CreateMembershipInput) {
 export async function cancelMembership(
   membershipId: string,
   reason: string,
-  refundAmount: number = 0
+  refundAmount: number = 0,
+  refundMethod: 'cash' | 'bank' = 'cash'
 ) {
   const supabase = await createClient();
 
@@ -455,11 +503,30 @@ export async function cancelMembership(
     return { error: 'This membership is already cancelled.' };
   }
 
+  if (refundMethod !== 'cash' && refundMethod !== 'bank') {
+    return { error: 'Refund method must be cash or bank.' };
+  }
+
   const cancelPayments = (membership.payments ?? []) as Array<Pick<Payment, 'amount'>>;
-  const totalPaid = cancelPayments.reduce(
+  let totalPaid = cancelPayments.reduce(
     (sum: number, p: Pick<Payment, 'amount'>) => sum + Number(p.amount),
     0
   );
+
+  // Vendor orders: the member paid the vendor, not EVO. A refund is only recorded
+  // when the order was already paid out to EVO (clawback from the vendor then
+  // happens as a negative adjustment on a later payout); otherwise the vendor
+  // receivable is simply reversed and no refund applies.
+  if (membership.vendor_id) {
+    const { data: payoutRows } = await supabase.rpc('membership_vendor_payout_status', {
+      p_membership_ids: [membershipId],
+    });
+    const paidOut = Array.isArray(payoutRows) && payoutRows.length > 0;
+    totalPaid = paidOut ? Number(membership.total_due) : 0;
+    if (!paidOut) {
+      refundAmount = 0;
+    }
+  }
 
   if (refundAmount < 0) {
     return { error: 'Refund amount cannot be negative.' };
@@ -478,6 +545,7 @@ export async function cancelMembership(
       cancellation_reason: reason.trim(),
       cancelled_at: new Date().toISOString(),
       refund_amount: refundAmount,
+      refund_method: refundAmount > 0 ? refundMethod : null,
     })
     .eq('id', membershipId);
 
@@ -495,12 +563,14 @@ export async function cancelMembership(
       details: {
         cancellation_reason: reason.trim(),
         refund_amount: refundAmount,
+        refund_method: refundAmount > 0 ? refundMethod : null,
       },
     },
   ]);
 
   revalidatePath('/memberships');
   revalidatePath(`/memberships/${membershipId}`);
+  revalidatePath('/vendors');
   revalidatePath('/dashboard');
   revalidatePath('/reports');
   return { success: true };

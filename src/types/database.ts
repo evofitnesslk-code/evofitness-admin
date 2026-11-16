@@ -225,7 +225,13 @@ export interface Membership {
   cancelled_at: string | null;
   cancellation_reason: string | null;
   refund_amount: number;
+  refund_method?: 'cash' | 'bank' | null;
   balance_due_date: string | null;
+  /** Vendor app the order was sold through (null = direct sale). */
+  vendor_id?: string | null;
+  vendor_commission_rate?: number | null;
+  vendor_commission_amount?: number | null;
+  vendor_net_amount?: number | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -238,6 +244,9 @@ export interface Membership {
   members?: MembershipMember[];
   paid_amount?: number;
   outstanding_balance?: number;
+  vendor?: { id: string; name: string } | null;
+  /** Admin only: the non-voided payout that settled this vendor order. */
+  vendor_payout?: { payout_no: string; payout_date: string } | null;
 }
 
 export interface Payment {
@@ -274,6 +283,7 @@ export interface PendingPayment {
   is_overdue: boolean;
   days_since_activity: number;
   days_since_start: number;
+  vendor_id?: string | null;
 }
 
 export interface Notification {

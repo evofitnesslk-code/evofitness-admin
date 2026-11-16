@@ -36,12 +36,16 @@ export function MembershipDetailClient({
   const balance = membership.outstanding_balance ?? 0;
   const isPaidInFull = balance <= 0;
   const isCancelled = membership.status === 'cancelled';
+  const isVendorOrder = !!membership.vendor_id;
+  const vendorName = membership.vendor?.name ?? 'vendor app';
   const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Colombo' });
   const isOverdue =
     !isCancelled && balance > 0 && !!membership.balance_due_date && membership.balance_due_date < todayStr;
   const paidAmount = membership.paid_amount ?? 0;
   const payStatus = isCancelled
     ? 'Cancelled'
+    : isVendorOrder
+    ? `Paid via ${vendorName}`
     : balance <= 0
     ? 'Paid'
     : paidAmount > 0
@@ -290,7 +294,7 @@ export function MembershipDetailClient({
               <span className="text-[#A1A1AA]">Payment status:</span>
               <span
                 className={`font-semibold ${
-                  payStatus === 'Paid'
+                  payStatus === 'Paid' || isVendorOrder
                     ? 'text-[#10B981]'
                     : payStatus === 'Cancelled'
                     ? 'text-[#EF4444]'
@@ -300,6 +304,39 @@ export function MembershipDetailClient({
                 {payStatus}
               </span>
             </div>
+
+            {isVendorOrder && (
+              <div className="pt-2 border-t border-[#27272A] space-y-1.5" data-testid="vendor-summary">
+                <div className="flex justify-between text-xs">
+                  <span className="text-[#A1A1AA]">Sales channel:</span>
+                  <span className="text-[#F4F4F5] font-semibold">{vendorName} (vendor app)</span>
+                </div>
+                {membership.vendor_commission_amount != null && (
+                  <>
+                    <div className="flex justify-between text-xs">
+                      <span className="text-[#A1A1AA]">
+                        Commission ({Number(membership.vendor_commission_rate)}%):
+                      </span>
+                      <span className="text-[#F4F4F5]">{formatLKR(Number(membership.vendor_commission_amount))}</span>
+                    </div>
+                    <div className="flex justify-between text-xs">
+                      <span className="text-[#A1A1AA]">Net owed by vendor:</span>
+                      <span className="text-[#E5B842] font-semibold">{formatLKR(Number(membership.vendor_net_amount))}</span>
+                    </div>
+                  </>
+                )}
+                <div className="flex justify-between text-xs">
+                  <span className="text-[#A1A1AA]">Payout:</span>
+                  <span className="text-[#F4F4F5]">
+                    {membership.vendor_payout
+                      ? `Paid in ${membership.vendor_payout.payout_no}`
+                      : isCancelled
+                      ? 'Cancelled'
+                      : 'Awaiting payout'}
+                  </span>
+                </div>
+              </div>
+            )}
 
             {balance > 0 && !isCancelled && (
               <div className="pt-2 border-t border-[#27272A] space-y-1.5">
@@ -356,7 +393,9 @@ export function MembershipDetailClient({
         {!membership.payments || membership.payments.length === 0 ? (
           <div className="p-8 text-center rounded-xl bg-[#18181B]/50 border border-[#27272A]">
             <p className="text-xs text-[#A1A1AA]">
-              No payments recorded yet for this order.
+              {isVendorOrder
+                ? `Collected by ${vendorName}. No member payment is recorded for this order.`
+                : 'No payments recorded yet for this order.'}
             </p>
           </div>
         ) : (
@@ -414,7 +453,9 @@ export function MembershipDetailClient({
         onClose={() => setIsCancelModalOpen(false)}
         membershipId={membership.id}
         invoiceNumber={membership.invoice_number}
-        totalPaid={membership.paid_amount ?? 0}
+        totalPaid={isVendorOrder ? (membership.vendor_payout ? Number(membership.total_due) : 0) : membership.paid_amount ?? 0}
+        vendorName={isVendorOrder ? vendorName : null}
+        vendorPaidOut={!!membership.vendor_payout}
       />
     </div>
   );

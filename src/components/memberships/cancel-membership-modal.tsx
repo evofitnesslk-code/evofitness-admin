@@ -11,6 +11,10 @@ interface CancelMembershipModalProps {
   membershipId: string;
   invoiceNumber: string;
   totalPaid: number;
+  /** Sold through a vendor app (the member paid the vendor, not EVO). */
+  vendorName?: string | null;
+  /** True when the vendor already paid EVO for this order. */
+  vendorPaidOut?: boolean;
 }
 
 export function CancelMembershipModal({
@@ -19,9 +23,13 @@ export function CancelMembershipModal({
   membershipId,
   invoiceNumber,
   totalPaid,
+  vendorName = null,
+  vendorPaidOut = false,
 }: CancelMembershipModalProps) {
+  const refundAllowed = !vendorName || vendorPaidOut;
   const [reason, setReason] = useState('');
   const [refundAmount, setRefundAmount] = useState<number>(0);
+  const [refundMethod, setRefundMethod] = useState<'cash' | 'bank'>('cash');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,7 +59,7 @@ export function CancelMembershipModal({
     setLoading(true);
 
     try {
-      const res = await cancelMembership(membershipId, reason, refundAmount);
+      const res = await cancelMembership(membershipId, reason, refundAllowed ? refundAmount : 0, refundMethod);
 
       if (res.error) {
         setError(res.error);
@@ -118,6 +126,15 @@ export function CancelMembershipModal({
             />
           </div>
 
+          {vendorName && (
+            <p className="text-[11px] text-[#F59E0B] leading-relaxed">
+              {vendorPaidOut
+                ? `Sold through ${vendorName} and already paid out. Any refund you record here should be clawed back from the vendor as a negative adjustment on a later payout.`
+                : `Sold through ${vendorName} and not yet paid out. Cancelling removes the amount the vendor owes for this order. No refund is recorded here.`}
+            </p>
+          )}
+
+          {refundAllowed && (
           <div>
             <div className="flex justify-between items-center mb-1">
               <label className="text-xs font-medium text-[#D4D4D8]">
@@ -135,7 +152,24 @@ export function CancelMembershipModal({
               onChange={(e) => setRefundAmount(Number(e.target.value))}
               className="w-full h-10 px-3 bg-[#18181B] border border-[#27272A] rounded-xl text-xs text-[#F4F4F5] focus:outline-none focus:border-[#EF4444]"
             />
+            {refundAmount > 0 && (
+              <div className="mt-2 flex items-center gap-2">
+                <label htmlFor="refund-method" className="text-[11px] text-[#A1A1AA]">
+                  Refunded from
+                </label>
+                <select
+                  id="refund-method"
+                  value={refundMethod}
+                  onChange={(e) => setRefundMethod(e.target.value as 'cash' | 'bank')}
+                  className="h-9 px-2 bg-[#18181B] border border-[#27272A] rounded-lg text-xs text-[#F4F4F5] focus:outline-none focus:border-[#EF4444]"
+                >
+                  <option value="cash">Cash</option>
+                  <option value="bank">Bank</option>
+                </select>
+              </div>
+            )}
           </div>
+          )}
 
           <div className="pt-3 border-t border-[#27272A] flex justify-end gap-2">
             <button
