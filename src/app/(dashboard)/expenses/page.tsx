@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Tags } from 'lucide-react';
 import { getCurrentUserProfile } from '@/app/actions/auth';
-import { getExpenseCategories, getExpenses, getPayeeSuggestions } from '@/app/actions/expenses';
+import { getExpenseCategories, getExpenseSuppliers, getExpenses, getPayeeSuggestions } from '@/app/actions/expenses';
 import { ExpenseEntryForm } from '@/components/expenses/expense-entry-form';
 import { ExpenseRegister } from '@/components/expenses/expense-register';
 import { colomboToday } from '@/components/expenses/money';
@@ -27,12 +27,13 @@ export default async function ExpensesPage({
     to = today;
   }
 
-  const [categories, payees, { rows, error }] = await Promise.all([
+  const isAdmin = isAdminRole(profile?.role);
+  const [categories, payees, { rows, error }, suppliers] = await Promise.all([
     getExpenseCategories(),
     getPayeeSuggestions(),
     getExpenses(from, to),
+    isAdmin ? getExpenseSuppliers() : Promise.resolve([]),
   ]);
-  const isAdmin = isAdminRole(profile?.role);
 
   return (
     <div className="space-y-6">
@@ -57,7 +58,7 @@ export default async function ExpensesPage({
           {isAdmin ? 'Add one under Categories to start recording expenses.' : 'Ask an administrator to add one.'}
         </div>
       ) : (
-        <ExpenseEntryForm categories={categories} payees={payees} />
+        <ExpenseEntryForm categories={categories} payees={payees} suppliers={suppliers} canUseCredit={isAdmin} />
       )}
 
       <ExpenseRegister

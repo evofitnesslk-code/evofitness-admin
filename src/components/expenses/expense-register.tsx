@@ -23,6 +23,7 @@ const exportColumns: ExportColumn<Expense>[] = [
   { header: 'Cash', value: (e) => e.cash_amount, money: true },
   { header: 'Bank', value: (e) => e.bank_amount, money: true },
   { header: 'Other', value: (e) => e.other_amount, money: true },
+  { header: 'On Credit', value: (e) => e.payable_amount, money: true },
   { header: 'Total Expense', value: (e) => e.total, money: true },
   { header: 'Remarks', value: (e) => [e.remarks, e.voided_at ? `VOID: ${e.void_reason}` : ''].filter(Boolean).join(' | ') },
 ];
@@ -62,14 +63,15 @@ export function ExpenseRegister({
   }, [expenses, categoryId, query, showVoided]);
 
   const totals = useMemo(() => {
-    let cash = 0, bank = 0, other = 0;
+    let cash = 0, bank = 0, other = 0, credit = 0;
     for (const e of rows) {
       if (e.voided_at) continue;
       cash += toCents(e.cash_amount);
       bank += toCents(e.bank_amount);
       other += toCents(e.other_amount);
+      credit += toCents(e.payable_amount);
     }
-    return { cash, bank, other, total: cash + bank + other };
+    return { cash, bank, other, credit, total: cash + bank + other + credit };
   }, [rows]);
 
   const exportRows = rows;
@@ -100,7 +102,7 @@ export function ExpenseRegister({
           subtitle={`${from || 'Start'} to ${to || 'Today'}`}
           columns={exportColumns}
           rows={exportRows}
-          footer={['', '', '', 'Total', totals.cash / 100, totals.bank / 100, totals.other / 100, totals.total / 100, '']}
+          footer={['', '', '', '', 'Total', totals.cash / 100, totals.bank / 100, totals.other / 100, totals.credit / 100, totals.total / 100, '']}
         />
       </div>
 
@@ -144,7 +146,7 @@ export function ExpenseRegister({
         <>
           {/* Desktop table */}
           <div className="hidden overflow-x-auto md:block">
-            <table className="w-full min-w-[960px] text-left text-xs text-[#D4D4D8]">
+            <table className="w-full min-w-[1040px] text-left text-xs text-[#D4D4D8]">
               <thead className="bg-[#18181B] text-[11px] uppercase tracking-wide text-[#A1A1AA]">
                 <tr>
                   <th className="px-3 py-2.5">Date</th>
@@ -155,6 +157,7 @@ export function ExpenseRegister({
                   <th className="px-3 py-2.5 text-right">Cash</th>
                   <th className="px-3 py-2.5 text-right">Bank</th>
                   <th className="px-3 py-2.5 text-right">Other</th>
+                  <th className="px-3 py-2.5 text-right">On credit</th>
                   <th className="px-3 py-2.5 text-right">Total</th>
                   <th className="px-3 py-2.5">Remarks</th>
                   {isAdmin && <th className="px-3 py-2.5" />}
@@ -178,6 +181,7 @@ export function ExpenseRegister({
                     <td className={num}>{e.cash_amount ? formatCents(toCents(e.cash_amount)) : ''}</td>
                     <td className={num}>{e.bank_amount ? formatCents(toCents(e.bank_amount)) : ''}</td>
                     <td className={num}>{e.other_amount ? formatCents(toCents(e.other_amount)) : ''}</td>
+                    <td className={num}>{e.payable_amount ? formatCents(toCents(e.payable_amount)) : ''}</td>
                     <td className={`${num} font-semibold ${e.voided_at ? '' : 'text-[#F4F4F5]'}`}>{formatCents(toCents(e.total))}</td>
                     <td className="px-3 py-2.5">{e.voided_at ? `Void: ${e.void_reason}` : (e.remarks ?? '')}</td>
                     {isAdmin && (
@@ -209,6 +213,7 @@ export function ExpenseRegister({
                   <td className={num}>{formatCents(totals.cash)}</td>
                   <td className={num}>{formatCents(totals.bank)}</td>
                   <td className={num}>{formatCents(totals.other)}</td>
+                  <td className={num}>{formatCents(totals.credit)}</td>
                   <td className={`${num} text-[#E5B842]`}>{formatCents(totals.total)}</td>
                   <td colSpan={isAdmin ? 2 : 1} />
                 </tr>
@@ -234,6 +239,7 @@ export function ExpenseRegister({
                 </div>
                 <p className="mt-1 text-[11px] tabular-nums text-[#71717A]">
                   Cash {formatCents(toCents(e.cash_amount))} · Bank {formatCents(toCents(e.bank_amount))} · Other {formatCents(toCents(e.other_amount))}
+                  {e.payable_amount > 0 && ` · On credit ${formatCents(toCents(e.payable_amount))}`}
                 </p>
                 {e.voided_at ? (
                   <p className="mt-1 text-[11px] text-[#EF4444]">Voided: {e.void_reason}</p>
@@ -258,7 +264,7 @@ export function ExpenseRegister({
             <li className="rounded-xl border border-[#E5B842]/35 bg-[#18181B] p-3 text-xs tabular-nums text-[#F4F4F5]">
               <p className="font-semibold">Total {formatCents(totals.total)}</p>
               <p className="text-[#A1A1AA]">
-                Cash {formatCents(totals.cash)} · Bank {formatCents(totals.bank)} · Other {formatCents(totals.other)}
+                Cash {formatCents(totals.cash)} · Bank {formatCents(totals.bank)} · Other {formatCents(totals.other)} · On credit {formatCents(totals.credit)}
               </p>
             </li>
           </ul>

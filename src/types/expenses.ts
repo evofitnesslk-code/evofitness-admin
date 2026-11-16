@@ -18,6 +18,8 @@ export interface Expense {
   cash_amount: number;
   bank_amount: number;
   other_amount: number;
+  payable_amount: number;
+  due_date: string | null;
   total: number;
   remarks: string | null;
   recorded_by: string | null;
@@ -36,6 +38,10 @@ export interface RecordExpenseInput {
   cash: number;
   bank: number;
   other: number;
+  /** Part bought on supplier credit (admin only). Needs supplier_id. */
+  payable?: number;
+  supplier_id?: string | null;
+  due_date?: string | null;
   remarks: string;
   request_key: string;
 }
