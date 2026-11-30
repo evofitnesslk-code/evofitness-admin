@@ -4,6 +4,11 @@
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-11-13",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // Master switch for outbound email (see src/lib/email/resend.ts). `wrangler dev`
+  // reads this too, so a local Worker preview can send real email.
+  "vars": {
+    "EMAIL_SENDING_ENABLED": "true"
+  },
   "build": {
     "command": "npx opennextjs-cloudflare build"
   },
